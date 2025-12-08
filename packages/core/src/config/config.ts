@@ -60,6 +60,10 @@ import { ToolRegistry } from '../tools/tool-registry.js';
 import { WebFetchTool } from '../tools/web-fetch.js';
 import { WebSearchTool } from '../tools/web-search/index.js';
 import { WriteFileTool } from '../tools/write-file.js';
+import { GitTool } from '../tools/git.js';
+import { GitDiffTool } from '../tools/git-diff.js';
+import { GitCommitTool } from '../tools/git-commit.js';
+import { GitUndoTool } from '../tools/git-undo.js';
 
 // Other modules
 import { ideContextStore } from '../ide/ideContext.js';
@@ -1369,6 +1373,10 @@ export class Config {
     registerCoreTool(TodoWriteTool, this);
     !this.sdkMode && registerCoreTool(ExitPlanModeTool, this);
     registerCoreTool(WebFetchTool, this);
+    registerCoreTool(GitTool, this);
+    registerCoreTool(GitDiffTool, this);
+    registerCoreTool(GitCommitTool, this);
+    registerCoreTool(GitUndoTool, this);
     // Conditionally register web search tool if web search provider is configured
     // buildWebSearchConfig ensures qwen-oauth users get dashscope provider, so
     // if tool is registered, config must exist

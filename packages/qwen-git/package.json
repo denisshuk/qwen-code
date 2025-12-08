@@ -1,0 +1,31 @@
+{
+  "name": "@qwen-code/qwen-git",
+  "version": "0.1.0",
+  "description": "Qwen Code with Git functionality - standalone Git tools inspired by Aider",
+  "main": "dist/index.js",
+  "bin": {
+    "qwen-git": "bin/qwen-git.js"
+  },
+  "scripts": {
+    "build": "echo 'No build step needed for standalone binary'",
+    "test": "node test-git-functionality.js",
+    "start": "node bin/qwen-git.js"
+  },
+  "keywords": [
+    "git",
+    "ai",
+    "assistant",
+    "code",
+    "aider",
+    "development"
+  ],
+  "author": "Qwen Code Team",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/denisshuk/qwen-code.git"
+  },
+  "dependencies": {
+    "simple-git": "^3.27.0"
+  }
+}
