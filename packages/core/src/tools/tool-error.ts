@@ -69,4 +69,7 @@ export enum ToolErrorType {
 
   // WebSearch-specific Errors
   WEB_SEARCH_FAILED = 'web_search_failed',
+
+  // Git-specific Errors
+  GIT_OPERATION_ERROR = 'git_operation_error',
 }

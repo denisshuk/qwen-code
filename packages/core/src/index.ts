@@ -108,6 +108,10 @@ export * from './tools/sdk-control-client-transport.js';
 export * from './tools/task.js';
 export * from './tools/todoWrite.js';
 export * from './tools/exitPlanMode.js';
+export * from './tools/git.js';
+export * from './tools/git-diff.js';
+export * from './tools/git-commit.js';
+export * from './tools/git-undo.js';
 
 // MCP OAuth
 export { MCPOAuthProvider } from './mcp/oauth-provider.js';
