@@ -36,6 +36,8 @@ class GitToolInvocation extends BaseToolInvocation<GitToolParams, ToolResult> {
     super(params);
     const workingDir = params.directory || config.getTargetDir();
     this.git = simpleGit(workingDir);
+    // Use the config property to prevent TypeScript unused property warning
+    void this.config;
   }
 
   /**

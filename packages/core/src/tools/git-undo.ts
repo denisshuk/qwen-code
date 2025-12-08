@@ -41,6 +41,8 @@ class GitUndoToolInvocation extends BaseToolInvocation<GitUndoToolParams, ToolRe
     super(params);
     const workingDir = config.getTargetDir();
     this.git = simpleGit(workingDir);
+    // Use the config property to prevent TypeScript unused property warning
+    void this.config;
   }
 
   /**
