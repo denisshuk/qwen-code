@@ -9,13 +9,14 @@ import type { ToolInvocation, ToolResult } from './tools.js';
 import { BaseDeclarativeTool, BaseToolInvocation, Kind } from './tools.js';
 import type { Config } from '../config/config.js';
 import { ToolErrorType } from './tool-error.js';
+import { ToolNames, ToolDisplayNames } from './tool-names.js';
 
 /**
  * Parameters for the Git Diff tool
  */
 export interface GitDiffToolParams {
   /**
-   * Optional file path to show diff for specific files only
+   * Optional file path to show diff for specific file only
    */
   file?: string;
 
@@ -25,7 +26,7 @@ export interface GitDiffToolParams {
   commit?: string;
 
   /**
-   * Whether to show diff in a more compact format
+   * Whether to show a compact summary (default: false)
    */
   compact?: boolean;
 }
@@ -34,14 +35,12 @@ class GitDiffToolInvocation extends BaseToolInvocation<GitDiffToolParams, ToolRe
   private readonly git: SimpleGit;
 
   constructor(
-    private readonly config: Config,
+    config: Config,
     params: GitDiffToolParams,
   ) {
     super(params);
     const workingDir = config.getTargetDir();
     this.git = simpleGit(workingDir);
-    // Use the config property to prevent TypeScript unused property warning
-    void this.config;
   }
 
   /**
@@ -68,8 +67,8 @@ class GitDiffToolInvocation extends BaseToolInvocation<GitDiffToolParams, ToolRe
       const isGitRepo = await this.git.checkIsRepo();
       if (!isGitRepo) {
         return {
-          llmContent: `Error: Not a git repository. Initialize with 'git init' first.`,
-          returnDisplay: `Error: Not a git repository.`,
+          llmContent: 'Error: Not a git repository. Initialize with \'git init\' first.',
+          returnDisplay: 'Error: Not a git repository.',
           error: {
             message: 'Not a git repository',
             type: ToolErrorType.GIT_OPERATION_ERROR,
@@ -77,21 +76,19 @@ class GitDiffToolInvocation extends BaseToolInvocation<GitDiffToolParams, ToolRe
         };
       }
 
-      let diffArgs: string[] = [];
+      // Build the diff arguments based on parameters
+      const diffArgs: string[] = [];
 
       if (this.params.commit) {
-        // Compare to a specific commit
+        // If comparing to a specific commit
         if (this.params.file) {
-          diffArgs = [`${this.params.commit}`, '--', this.params.file];
+          diffArgs.push(`${this.params.commit}`, '--', this.params.file);
         } else {
-          diffArgs = [`${this.params.commit}`];
+          diffArgs.push(`${this.params.commit}`);
         }
       } else if (this.params.file) {
-        // Show diff for specific file
-        diffArgs = ['--', this.params.file];
-      } else {
-        // Show diff of all current changes (working directory vs HEAD)
-        diffArgs = [];
+        // If showing diff for a specific file only
+        diffArgs.push('--', this.params.file);
       }
 
       const result = await this.git.diff(diffArgs);
@@ -100,22 +97,22 @@ class GitDiffToolInvocation extends BaseToolInvocation<GitDiffToolParams, ToolRe
         if (this.params.commit) {
           return {
             llmContent: `No differences found between current state and commit ${this.params.commit}.`,
-            returnDisplay: `No differences with commit ${this.params.commit.substring(0, 8)}.`,
+            returnDisplay: `No differences with commit ${this.params.commit.substring(0, 8)}.`
           };
         } else if (this.params.file) {
           return {
             llmContent: `No changes found in file: ${this.params.file}`,
-            returnDisplay: `No changes in ${this.params.file}.`,
+            returnDisplay: `No changes in ${this.params.file}.`
           };
         } else {
           return {
             llmContent: 'No uncommitted changes in the working directory.',
-            returnDisplay: 'No changes to commit.',
+            returnDisplay: 'No changes to commit.'
           };
         }
       }
 
-      // If compact mode is requested, we could format differently
+      // If compact mode is requested, summarize the changes
       if (this.params.compact) {
         // Count lines of additions and deletions
         const lines = result.split('\n');
@@ -155,18 +152,18 @@ class GitDiffToolInvocation extends BaseToolInvocation<GitDiffToolParams, ToolRe
  * Implementation of the Git Diff tool logic
  */
 export class GitDiffTool extends BaseDeclarativeTool<GitDiffToolParams, ToolResult> {
-  static readonly Name = 'git_diff';
+  static readonly Name = ToolNames.GIT_DIFF;
 
   constructor(private config: Config) {
     super(
       GitDiffTool.Name,
-      'GitDiff',
+      ToolDisplayNames.GIT_DIFF || 'GitDiff',
       'Show the diff of changes since the last commit or for specific files',
       Kind.Read,
       {
         properties: {
           file: {
-            description: 'Optional file path to show diff for a specific file only',
+            description: 'Optional file path to show diff for specific file only',
             type: 'string',
           },
           commit: {
@@ -184,33 +181,11 @@ export class GitDiffTool extends BaseDeclarativeTool<GitDiffToolParams, ToolResu
   }
 
   /**
-   * Validates the parameters for the tool
-   * @param params Parameters to validate
-   * @returns An error message string if invalid, null otherwise
+   * Creates an invocation of this tool with the given parameters
+   * @param params Parameters for the tool
+   * @returns An invocation of this tool
    */
-  protected override validateToolParamValues(
-    params: GitDiffToolParams,
-  ): string | null {
-    // Validate file path if provided
-    if (params.file) {
-      const workspaceContext = this.config.getWorkspaceContext();
-      if (!workspaceContext.isPathWithinWorkspace(params.file)) {
-        const directories = workspaceContext.getDirectories();
-        return `File path must be within one of the workspace directories: ${directories.join(', ')}`;
-      }
-    }
-
-    // Validate commit hash if provided (basic validation)
-    if (params.commit && params.commit.length < 4) {
-      return 'Commit hash appears to be too short (minimum 4 characters)';
-    }
-
-    return null;
-  }
-
-  protected createInvocation(
-    params: GitDiffToolParams,
-  ): ToolInvocation<GitDiffToolParams, ToolResult> {
+  createInvocation(params: GitDiffToolParams): ToolInvocation<GitDiffToolParams, ToolResult> {
     return new GitDiffToolInvocation(this.config, params);
   }
 }

@@ -5,10 +5,12 @@
  */
 
 import { simpleGit, type SimpleGit } from 'simple-git';
+import * as path from 'node:path';
 import type { ToolInvocation, ToolResult } from './tools.js';
 import { BaseDeclarativeTool, BaseToolInvocation, Kind } from './tools.js';
 import type { Config } from '../config/config.js';
 import { ToolErrorType } from './tool-error.js';
+import { ToolNames, ToolDisplayNames } from './tool-names.js';
 
 /**
  * Parameters for the Git Commit tool
@@ -20,17 +22,17 @@ export interface GitCommitToolParams {
   message: string;
 
   /**
-   * Optional files to commit (if not provided, commits all changes)
+   * Optional array of specific files to commit (if not provided, commits all changes)
    */
   files?: string[];
 
   /**
-   * Whether to add all changed files before committing (equivalent to git add .)
+   * Whether to add all changed files before committing (equivalent to git add .) (default: false)
    */
   all?: boolean;
 
   /**
-   * Whether to commit with --no-verify flag to skip hooks
+   * Whether to commit with --no-verify flag to skip hooks (default: false)
    */
   noVerify?: boolean;
 }
@@ -45,8 +47,6 @@ class GitCommitToolInvocation extends BaseToolInvocation<GitCommitToolParams, To
     super(params);
     const workingDir = config.getTargetDir();
     this.git = simpleGit(workingDir);
-    // Use the config property to prevent TypeScript unused property warning
-    void this.config;
   }
 
   /**
@@ -54,8 +54,7 @@ class GitCommitToolInvocation extends BaseToolInvocation<GitCommitToolParams, To
    * @returns A string describing the Git commit being made
    */
   getDescription(): string {
-    const filesInfo = this.params.files ? `files: ${this.params.files.join(', ')}` : 'all changes';
-    return `Committing ${filesInfo} with message: ${this.params.message}`;
+    return `Committing changes with message: ${this.params.message}`;
   }
 
   /**
@@ -63,13 +62,24 @@ class GitCommitToolInvocation extends BaseToolInvocation<GitCommitToolParams, To
    * @returns Result of the Git commit operation
    */
   async execute(_signal: AbortSignal): Promise<ToolResult> {
+    if (!this.params.message || this.params.message.trim().length === 0) {
+      return {
+        llmContent: 'Error: Commit message cannot be empty',
+        returnDisplay: 'Commit message cannot be empty',
+        error: {
+          message: 'Commit message cannot be empty',
+          type: ToolErrorType.INVALID_TOOL_PARAMS,
+        },
+      };
+    }
+
     try {
       // Check if we're in a git repository
       const isGitRepo = await this.git.checkIsRepo();
       if (!isGitRepo) {
         return {
-          llmContent: `Error: Not a git repository. Initialize with 'git init' first.`,
-          returnDisplay: `Error: Not a git repository.`,
+          llmContent: 'Error: Not a git repository. Initialize with \'git init\' first.',
+          returnDisplay: 'Error: Not a git repository.',
           error: {
             message: 'Not a git repository',
             type: ToolErrorType.GIT_OPERATION_ERROR,
@@ -79,7 +89,7 @@ class GitCommitToolInvocation extends BaseToolInvocation<GitCommitToolParams, To
 
       // Check if there are changes to commit
       const status = await this.git.status();
-      if (status.files.length === 0 && !this.params.files) {
+      if (status.files.length === 0 && !this.params.files && !this.params.all) {
         return {
           llmContent: 'No changes to commit.',
           returnDisplay: 'No changes to commit.',
@@ -94,7 +104,21 @@ class GitCommitToolInvocation extends BaseToolInvocation<GitCommitToolParams, To
       if (this.params.all) {
         await this.git.add('.');
       } else if (this.params.files && this.params.files.length > 0) {
-        // Add specific files
+        // Validate that the files exist and are in the workspace
+        const workspaceDir = this.config.getTargetDir();
+        for (const file of this.params.files) {
+          const fullPath = path.resolve(workspaceDir, file);
+          if (!fullPath.startsWith(path.resolve(workspaceDir))) {
+            return {
+              llmContent: `Error: File ${file} is not within the workspace directory.`,
+              returnDisplay: `File not in workspace: ${file}`,
+              error: {
+                message: `File ${file} is not within the workspace directory`,
+                type: ToolErrorType.PATH_NOT_IN_WORKSPACE,
+              },
+            };
+          }
+        }
         await this.git.add(this.params.files);
       }
 
@@ -138,14 +162,14 @@ class GitCommitToolInvocation extends BaseToolInvocation<GitCommitToolParams, To
  * Implementation of the Git Commit tool logic
  */
 export class GitCommitTool extends BaseDeclarativeTool<GitCommitToolParams, ToolResult> {
-  static readonly Name = 'git_commit';
+  static readonly Name = ToolNames.GIT_COMMIT;
 
   constructor(private config: Config) {
     super(
       GitCommitTool.Name,
-      'GitCommit',
+      ToolDisplayNames.GIT_COMMIT || 'GitCommit',
       'Commit changes to the git repository with a message',
-      Kind.Edit,
+      Kind.Execute,
       {
         properties: {
           message: {
@@ -164,7 +188,7 @@ export class GitCommitTool extends BaseDeclarativeTool<GitCommitToolParams, Tool
             type: 'boolean',
           },
           noVerify: {
-            description: 'Whether to commit with --no-verify flag to skip pre-commit hooks (default: false)',
+            description: 'Whether to commit with --no-verify flag to skip hooks (default: false)',
             type: 'boolean',
           },
         },
@@ -175,35 +199,11 @@ export class GitCommitTool extends BaseDeclarativeTool<GitCommitToolParams, Tool
   }
 
   /**
-   * Validates the parameters for the tool
-   * @param params Parameters to validate
-   * @returns An error message string if invalid, null otherwise
+   * Creates an invocation of this tool with the given parameters
+   * @param params Parameters for the tool
+   * @returns An invocation of this tool
    */
-  protected override validateToolParamValues(
-    params: GitCommitToolParams,
-  ): string | null {
-    // Validate commit message
-    if (!params.message || params.message.trim().length === 0) {
-      return 'Commit message cannot be empty';
-    }
-
-    // Validate file paths if provided
-    if (params.files) {
-      const workspaceContext = this.config.getWorkspaceContext();
-      for (const file of params.files) {
-        if (!workspaceContext.isPathWithinWorkspace(file)) {
-          const directories = workspaceContext.getDirectories();
-          return `File path must be within one of the workspace directories: ${directories.join(', ')}`;
-        }
-      }
-    }
-
-    return null;
-  }
-
-  protected createInvocation(
-    params: GitCommitToolParams,
-  ): ToolInvocation<GitCommitToolParams, ToolResult> {
+  createInvocation(params: GitCommitToolParams): ToolInvocation<GitCommitToolParams, ToolResult> {
     return new GitCommitToolInvocation(this.config, params);
   }
 }

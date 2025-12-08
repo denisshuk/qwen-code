@@ -38,6 +38,7 @@ import {
   type FileSystemService,
   StandardFileSystemService,
 } from '../services/fileSystemService.js';
+import { GitAwareFileSystemService } from '../services/gitAwareFileSystemService.js';
 import { GitService } from '../services/gitService.js';
 
 // Tools
@@ -494,7 +495,9 @@ export class Config {
     this.sessionId = params.sessionId ?? randomUUID();
     this.sessionData = params.sessionData;
     this.embeddingModel = params.embeddingModel ?? DEFAULT_QWEN_EMBEDDING_MODEL;
-    this.fileSystemService = new StandardFileSystemService();
+    // Initialize Git-aware file system service that automatically creates backup commits before changes
+    const standardFileService = new StandardFileSystemService();
+    this.fileSystemService = new GitAwareFileSystemService(this, standardFileService);
     this.sandbox = params.sandbox;
     this.targetDir = path.resolve(params.targetDir);
     this.workspaceContext = new WorkspaceContext(
