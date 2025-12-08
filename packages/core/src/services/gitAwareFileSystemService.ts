@@ -1,0 +1,111 @@
+/**
+ * @license
+ * Copyright 2025 Google LLC
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import * as path from 'node:path';
+import { simpleGit, type SimpleGit } from 'simple-git';
+import type { FileSystemService } from './fileSystemService.js';
+import type { Config } from '../config/config.js';
+
+/**
+ * Git-aware file system service that automatically creates commits before file changes
+ */
+export class GitAwareFileSystemService implements FileSystemService {
+  private git: SimpleGit;
+  private gitEnabled: boolean = false;
+  private gitChecked: boolean = false;
+
+  constructor(
+    config: Config,
+    private baseFileService: FileSystemService
+  ) {
+    const workingDir = config.getTargetDir();
+    this.git = simpleGit(workingDir);
+  }
+
+  /**
+   * Checks if Git is available and initializes if needed
+   */
+  private async ensureGitAvailable(): Promise<boolean> {
+    if (this.gitChecked) {
+      return this.gitEnabled;
+    }
+
+    try {
+      this.gitEnabled = await this.git.checkIsRepo();
+      if (!this.gitEnabled) {
+        // Initialize git repo if it doesn't exist
+        await this.git.init();
+        await this.git.addConfig('user.name', 'Qwen Code');
+        await this.git.addConfig('user.email', 'qwen-code@qwen.ai');
+        this.gitEnabled = true;
+      }
+      this.gitChecked = true;
+      return this.gitEnabled;
+    } catch (error) {
+      console.debug('Git not available or could not initialize:', error);
+      this.gitEnabled = false;
+      this.gitChecked = true;
+      return false;
+    }
+  }
+
+  /**
+   * Creates a backup commit before modifying a file
+   */
+  private async createBackupBeforeModification(filePath: string, operation: string): Promise<boolean> {
+    if (!(await this.ensureGitAvailable())) {
+      return false; // Git not available, skip backup
+    }
+
+    try {
+      // Add the specific file to staging
+      await this.git.add([filePath]);
+
+      // Check if there are changes to commit
+      const status = await this.git.status();
+      const hasChanges = status.files.some(f =>
+        f.path === path.basename(filePath) || f.path.includes(path.basename(filePath))
+      );
+
+      if (!hasChanges) {
+        return false; // No changes to commit
+      }
+
+      // Create a backup commit with a clear message about the operation
+      const commitMessage = `qwen-code backup before ${operation}: ${path.basename(filePath)}`;
+      await this.git.commit(commitMessage);
+      return true;
+    } catch (error) {
+      console.debug(`Could not create backup commit for ${filePath}:`, error);
+      return false;
+    }
+  }
+
+  /**
+   * Reads a text file (pass-through to base service)
+   */
+  async readTextFile(filePath: string): Promise<string> {
+    return this.baseFileService.readTextFile(filePath);
+  }
+
+  /**
+   * Writes a text file with Git backup
+   */
+  async writeTextFile(filePath: string, content: string): Promise<void> {
+    // Create a backup before the write operation
+    await this.createBackupBeforeModification(filePath, 'write');
+
+    // Perform the actual write operation
+    await this.baseFileService.writeTextFile(filePath, content);
+  }
+
+  /**
+   * Finds files with a given name (pass-through to base service)
+   */
+  findFiles(fileName: string, searchPaths: readonly string[]): string[] {
+    return this.baseFileService.findFiles(fileName, searchPaths);
+  }
+}

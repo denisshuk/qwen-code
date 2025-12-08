@@ -4,11 +4,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { simpleGit, type SimpleGit, type LogOptions } from 'simple-git';
+import { simpleGit, type SimpleGit } from 'simple-git';
 import type { ToolInvocation, ToolResult } from './tools.js';
 import { BaseDeclarativeTool, BaseToolInvocation, Kind } from './tools.js';
 import type { Config } from '../config/config.js';
 import { ToolErrorType } from './tool-error.js';
+import { ToolNames, ToolDisplayNames } from './tool-names.js';
 
 /**
  * Parameters for the Git Undo tool
@@ -20,13 +21,13 @@ export interface GitUndoToolParams {
   count?: number;
 
   /**
-   * Whether to perform a soft reset (default: false, meaning hard reset)
-   * Soft reset keeps changes in the working directory
+   * Whether to perform a soft reset (keep changes in staging area) instead of hard reset (default: false)
+   * Soft reset keeps changes in the staging area, while hard reset removes them completely
    */
   soft?: boolean;
 
   /**
-   * Whether to only show what would be undone without actually doing it
+   * Whether to only show what would be undone without actually doing it (default: false)
    */
   dryRun?: boolean;
 }
@@ -35,14 +36,12 @@ class GitUndoToolInvocation extends BaseToolInvocation<GitUndoToolParams, ToolRe
   private readonly git: SimpleGit;
 
   constructor(
-    private readonly config: Config,
+    config: Config,
     params: GitUndoToolParams,
   ) {
     super(params);
     const workingDir = config.getTargetDir();
     this.git = simpleGit(workingDir);
-    // Use the config property to prevent TypeScript unused property warning
-    void this.config;
   }
 
   /**
@@ -66,8 +65,8 @@ class GitUndoToolInvocation extends BaseToolInvocation<GitUndoToolParams, ToolRe
       const isGitRepo = await this.git.checkIsRepo();
       if (!isGitRepo) {
         return {
-          llmContent: `Error: Not a git repository. Initialize with 'git init' first.`,
-          returnDisplay: `Error: Not a git repository.`,
+          llmContent: 'Error: Not a git repository. Initialize with \'git init\' first.',
+          returnDisplay: 'Error: Not a git repository.',
           error: {
             message: 'Not a git repository',
             type: ToolErrorType.GIT_OPERATION_ERROR,
@@ -76,12 +75,8 @@ class GitUndoToolInvocation extends BaseToolInvocation<GitUndoToolParams, ToolRe
       }
 
       // Check if there are commits to undo
-      const logOptions: LogOptions = { 
-        maxCount: (this.params.count || 1) + 1 // Get one more to check if we can undo
-      };
-      const log = await this.git.log(logOptions);
-
-      if (!log.latest) {
+      const log = await this.git.log(['--oneline', '--max-count=10']); // Get last 10 commits
+      if (log.total === 0) {
         return {
           llmContent: 'No commits available to undo.',
           returnDisplay: 'No commits to undo.',
@@ -99,24 +94,24 @@ class GitUndoToolInvocation extends BaseToolInvocation<GitUndoToolParams, ToolRe
           returnDisplay: 'Invalid count.',
           error: {
             message: 'Count must be a positive number',
-            type: ToolErrorType.GIT_OPERATION_ERROR,
+            type: ToolErrorType.INVALID_TOOL_PARAMS,
           },
         };
       }
 
-      // Check if we have enough commits to undo
-      if (log.all.length < count) {
+      // Check that we don't exceed the number of available commits
+      if (count > log.total) {
         return {
-          llmContent: `Cannot undo ${count} commit(s) - only ${log.all.length} commit(s) available.`,
-          returnDisplay: `Not enough commits to undo. Only ${log.all.length} commit(s) available.`,
+          llmContent: `Cannot undo ${count} commit(s). Only ${log.total} commit(s) available.`,
+          returnDisplay: `Insufficient commits to undo.`,
           error: {
-            message: `Not enough commits to undo`,
+            message: `Cannot undo ${count} commit(s). Only ${log.total} commit(s) available.`,
             type: ToolErrorType.GIT_OPERATION_ERROR,
           },
         };
       }
 
-      // Show what would be undone (for dry run or information)
+      // Show what would be undone if dry run
       const commitsToUndo = log.all.slice(0, count);
       const commitInfo = commitsToUndo.map(commit => 
         `${commit.hash.substring(0, 8)} ${commit.message}`
@@ -124,35 +119,20 @@ class GitUndoToolInvocation extends BaseToolInvocation<GitUndoToolParams, ToolRe
 
       if (this.params.dryRun) {
         return {
-          llmContent: `Would undo the following ${count} commit(s):\n${commitInfo}`,
+          llmContent: `Would undo the following commit(s):\n${commitInfo}`,
           returnDisplay: `Would undo ${count} commit(s)`,
         };
       }
 
-      // Check for uncommitted changes if doing a hard reset
-      if (!this.params.soft) {
-        const status = await this.git.status();
-        if (status.files.length > 0) {
-          return {
-            llmContent: `Cannot perform hard reset - uncommitted changes detected. Please commit or stash changes first.\n${status.files.map(f => `${f.working_dir} ${f.path}`).join('\n')}`,
-            returnDisplay: `Uncommitted changes detected. Please commit or stash changes first.`,
-            error: {
-              message: 'Uncommitted changes detected',
-              type: ToolErrorType.GIT_OPERATION_ERROR,
-            },
-          };
-        }
-      }
-
-      // Perform the undo operation
+      // Perform the actual undo operation
       const resetType = this.params.soft ? '--soft' : '--hard';
-      const commitRef = `HEAD~${count}`;
+      const targetRef = `HEAD~${count}`;
       
-      await this.git.reset([resetType, commitRef]);
+      await this.git.reset([resetType, targetRef]);
 
       return {
         llmContent: `Successfully undid ${count} commit(s).\nUndone commits:\n${commitInfo}`,
-        returnDisplay: `Undid ${count} commit(s). HEAD is now at ${log.all[count]?.hash.substring(0, 8)}`,
+        returnDisplay: `Undid ${count} commit(s)`,
       };
     } catch (error) {
       const errorMsg = `Git undo error: ${error instanceof Error ? error.message : String(error)}`;
@@ -172,14 +152,14 @@ class GitUndoToolInvocation extends BaseToolInvocation<GitUndoToolParams, ToolRe
  * Implementation of the Git Undo tool logic
  */
 export class GitUndoTool extends BaseDeclarativeTool<GitUndoToolParams, ToolResult> {
-  static readonly Name = 'git_undo';
+  static readonly Name = ToolNames.GIT_UNDO;
 
   constructor(private config: Config) {
     super(
       GitUndoTool.Name,
-      'GitUndo',
+      ToolDisplayNames.GIT_UNDO || 'GitUndo',
       'Undo git commits (by default, undoes the last commit with a hard reset)',
-      Kind.Edit,
+      Kind.Execute,
       {
         properties: {
           count: {
@@ -188,7 +168,7 @@ export class GitUndoTool extends BaseDeclarativeTool<GitUndoToolParams, ToolResu
             minimum: 1,
           },
           soft: {
-            description: 'Whether to perform a soft reset (keep changes in working directory) instead of hard reset (default: false)',
+            description: 'Whether to perform a soft reset (keep changes in staging area) instead of hard reset (default: false)',
             type: 'boolean',
           },
           dryRun: {
@@ -202,23 +182,11 @@ export class GitUndoTool extends BaseDeclarativeTool<GitUndoToolParams, ToolResu
   }
 
   /**
-   * Validates the parameters for the tool
-   * @param params Parameters to validate
-   * @returns An error message string if invalid, null otherwise
+   * Creates an invocation of this tool with the given parameters
+   * @param params Parameters for the tool
+   * @returns An invocation of this tool
    */
-  protected override validateToolParamValues(
-    params: GitUndoToolParams,
-  ): string | null {
-    if (params.count !== undefined && params.count <= 0) {
-      return 'Count must be a positive number';
-    }
-
-    return null;
-  }
-
-  protected createInvocation(
-    params: GitUndoToolParams,
-  ): ToolInvocation<GitUndoToolParams, ToolResult> {
+  createInvocation(params: GitUndoToolParams): ToolInvocation<GitUndoToolParams, ToolResult> {
     return new GitUndoToolInvocation(this.config, params);
   }
 }
