@@ -1,0 +1,40 @@
+#!/usr/bin/env node
+
+// qwen-code-crash - Entry point that uses the crash MCP server by default
+import { spawn } from 'child_process';
+import { fileURLToPath } from 'url';
+import { dirname, join } from 'path';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+const cliPath = join(__dirname, 'dist', 'cli.js');
+
+// Get the MCP config path
+const mcpConfigPath = join(__dirname, '.qwen', 'mandatory-mcp-config.json');
+
+// Prepare arguments to launch qwen-code with the crash MCP server
+const args = [
+  cliPath,
+  '--allowed-mcp-server-names', 'crash',
+  ...process.argv.slice(2) // Pass through any additional arguments
+];
+
+// Set environment variable to point to our MCP config
+process.env.QWEN_MANDATORY_MCP_CONFIG_PATH = mcpConfigPath;
+
+// Spawn the actual CLI with all arguments
+const child = spawn('node', args, {
+  stdio: 'inherit',
+  cwd: process.cwd(),
+  env: process.env
+});
+
+child.on('error', (err) => {
+  console.error('Failed to start qwen-code-crash:', err.message);
+  process.exit(1);
+});
+
+child.on('exit', (code) => {
+  process.exit(code);
+});

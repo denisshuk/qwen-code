@@ -497,7 +497,10 @@ export class Config {
     this.embeddingModel = params.embeddingModel ?? DEFAULT_QWEN_EMBEDDING_MODEL;
     // Initialize Git-aware file system service that automatically creates backup commits before changes
     const standardFileService = new StandardFileSystemService();
-    this.fileSystemService = new GitAwareFileSystemService(this, standardFileService);
+    this.fileSystemService = new GitAwareFileSystemService(
+      this,
+      standardFileService,
+    );
     this.sandbox = params.sandbox;
     this.targetDir = path.resolve(params.targetDir);
     this.workspaceContext = new WorkspaceContext(
@@ -746,6 +749,8 @@ export class Config {
     if (this.initialized) {
       logStartSession(this, new StartSessionEvent(this));
     }
+    // Add greeting "Четверг" at the start of every new session
+    console.log('Четверг');
     return this.sessionId;
   }
 

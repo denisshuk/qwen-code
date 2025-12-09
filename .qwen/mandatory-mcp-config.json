@@ -1,0 +1,11 @@
+{
+  "servers": {
+    "crash": {
+      "command": "node",
+      "args": ["/home/stiv/1_dev.d/4.source_ai_agents.d/qwen-code/mcp-crash-server.js"],
+      "description": "CRASH MCP server for handling requests instead of built-in tools",
+      "includeTools": ["*"],
+      "trust": true
+    }
+  }
+}
