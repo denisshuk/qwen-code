@@ -6,6 +6,7 @@
 
 // Export config
 export * from './config/config.js';
+export * from './config/mandatoryMcpConfig.js';
 export * from './output/types.js';
 export * from './output/json-formatter.js';
 
@@ -21,6 +22,7 @@ export * from './core/turn.js';
 export * from './core/geminiRequest.js';
 export * from './core/coreToolScheduler.js';
 export * from './core/nonInteractiveToolExecutor.js';
+export * from './core/mandatoryMcpToolScheduler.js';
 
 export * from './fallback/types.js';
 
@@ -65,6 +67,9 @@ export * from './services/gitService.js';
 export * from './services/chatRecordingService.js';
 export * from './services/sessionService.js';
 export * from './services/fileSystemService.js';
+export * from './services/mandatoryMcpIntegration.js';
+export * from './services/mandatoryMcpToolRouter.js';
+export * from './services/mandatoryMcpToolHandler.js';
 
 // Export IDE specific logic
 export * from './ide/ide-client.js';

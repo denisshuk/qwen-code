@@ -201,10 +201,64 @@ export class ToolRegistry {
       if (tool instanceof DiscoveredMCPTool) {
         tool = tool.asFullyQualifiedTool();
       } else {
-        // Decide on behavior: throw error, log warning, or allow overwrite
-        console.warn(
-          `Tool with name "${tool.name}" is already registered. Overwriting.`,
-        );
+        // Check for duplicate tools and prioritize mandatory MCP tools if they exist
+        const existingTool = this.tools.get(tool.name);
+        if (existingTool instanceof DiscoveredMCPTool && tool instanceof DiscoveredMCPTool) {
+          // If both are MCP tools, check if one is mandatory
+          const mandatoryRouter = new MandatoryMcpToolRouter(this.config);
+          const existingIsMandatory = existingTool.serverName && mandatoryRouter.isMandatoryServer(existingTool.serverName);
+          const newToolIsMandatory = tool.serverName && mandatoryRouter.isMandatoryServer(tool.serverName);
+
+          if (newToolIsMandatory && !existingIsMandatory) {
+            // New tool is mandatory, replace existing
+            console.info(`Replacing tool '${tool.name}' with mandatory MCP version from server '${tool.serverName}'`);
+          } else if (existingIsMandatory) {
+            // Existing tool is mandatory, keep it
+            console.debug(`Keeping existing mandatory tool '${tool.name}' from server '${existingTool.serverName}'`);
+            return;
+          } else if (tool.serverName && (tool.serverName.includes('sequential') || tool.serverName.includes('thinking'))) {
+            // Special handling for Sequential Thinking tools
+            const mandatoryServer = mandatoryRouter.shouldUseMandatoryMcpForTool(tool.name);
+            if (mandatoryServer && mandatoryServer !== tool.serverName) {
+              // This tool is configured to use a different mandatory server - don't register
+              console.warn(`Tool '${tool.name}' is configured to use mandatory server '${mandatoryServer}', skipping registration for server '${tool.serverName}'`);
+              return;
+            }
+          }
+        } else if (existingTool instanceof DiscoveredMCPTool) {
+          // Check if existing MCP tool is mandatory
+          const mandatoryRouter = new MandatoryMcpToolRouter(this.config);
+          const existingServerName = (existingTool as any).serverName;
+          if (existingServerName && mandatoryRouter.isMandatoryServer(existingServerName)) {
+            // Existing tool is mandatory from MCP server, keep it
+            console.debug(`Keeping existing mandatory MCP tool '${tool.name}' from server '${existingServerName}'`);
+            return;
+          }
+
+          // Check if this is a Sequential Thinking tool
+          if (tool.name.includes('sequential') || tool.name.includes('thinking') ||
+              tool.name.includes('reasoning') || tool.name.includes('step')) {
+            const mandatoryServerForTool = mandatoryRouter.shouldUseMandatoryMcpForTool(tool.name);
+            if (mandatoryServerForTool) {
+              // If this tool is supposed to be handled by a mandatory server but it's not, warn
+              console.warn(`Tool '${tool.name}' should use mandatory server '${mandatoryServerForTool}', but registering alternate version from MCP`);
+            }
+          }
+        } else {
+          // For non-MCP tools, check if there's a mandatory server for this tool name
+          const mandatoryRouter = new MandatoryMcpToolRouter(this.config);
+          const mandatoryServer = mandatoryRouter.shouldUseMandatoryMcpForTool(tool.name);
+          if (mandatoryServer) {
+            // A mandatory server exists for this tool, so we shouldn't register the non-MCP version
+            console.warn(`Tool '${tool.name}' is configured for mandatory MCP server '${mandatoryServer}', skipping registration of non-MCP version`);
+            return;
+          }
+
+          // Decide on behavior: throw error, log warning, or allow overwrite
+          console.warn(
+            `Tool with name "${tool.name}" is already registered. Overwriting.`,
+          );
+        }
       }
     }
     this.tools.set(tool.name, tool);
