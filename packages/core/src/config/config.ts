@@ -48,6 +48,7 @@ import { GlobTool } from '../tools/glob.js';
 import { GrepTool } from '../tools/grep.js';
 import { LSTool } from '../tools/ls.js';
 import type { SendSdkMcpMessage } from '../tools/mcp-client.js';
+import { initializeMandatoryMcpSupport } from '../services/mandatoryMcpIntegration.js';
 import { MemoryTool, setGeminiMdFilename } from '../tools/memoryTool.js';
 import { ReadFileTool } from '../tools/read-file.js';
 import { ReadManyFilesTool } from '../tools/read-many-files.js';
@@ -354,6 +355,8 @@ export interface ConfigParameters {
   skipStartupContext?: boolean;
   sdkMode?: boolean;
   sessionSubagents?: SubagentConfig[];
+  // Mandatory MCP servers configuration
+  mandatoryMcpConfigPath?: string;
 }
 
 function normalizeConfigOutputFormat(
@@ -490,6 +493,7 @@ export class Config {
   private readonly enableToolOutputTruncation: boolean;
   private readonly eventEmitter?: EventEmitter;
   private readonly useSmartEdit: boolean;
+  private mandatoryMcpConfigPath?: string;
 
   constructor(params: ConfigParameters) {
     this.sessionId = params.sessionId ?? randomUUID();
@@ -610,6 +614,7 @@ export class Config {
     this.inputFormat = params.inputFormat ?? InputFormat.TEXT;
     this.fileExclusions = new FileExclusions(this);
     this.eventEmitter = params.eventEmitter;
+    this.mandatoryMcpConfigPath = params.mandatoryMcpConfigPath;
     if (params.contextFileName) {
       setGeminiMdFilename(params.contextFileName);
     }
@@ -647,6 +652,9 @@ export class Config {
     if (this.sessionSubagents.length > 0) {
       this.subagentManager.loadSessionSubagents(this.sessionSubagents);
     }
+
+    // Initialize mandatory MCP server support early - before tool registry creation
+    await initializeMandatoryMcpSupport(this);
 
     this.toolRegistry = await this.createToolRegistry(
       options?.sendSdkMcpMessage,
@@ -1250,6 +1258,10 @@ export class Config {
 
   getUseSmartEdit(): boolean {
     return this.useSmartEdit;
+  }
+
+  getMandatoryMcpConfigPath(): string | undefined {
+    return this.mandatoryMcpConfigPath;
   }
 
   getOutputFormat(): OutputFormat {

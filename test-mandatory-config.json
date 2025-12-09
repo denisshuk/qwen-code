@@ -1,0 +1,32 @@
+{
+  "description": "Test configuration for mandatory MCP servers",
+  "version": "1.0",
+  "servers": [
+    {
+      "name": "test-sequential-thinking-mcp",
+      "description": "Test MCP server for Sequential Thinking functionality",
+      "path": "./test-sequential-thinking-mcp-server",
+      "tools": ["sequential_thinking", "mcp_sequential_thinking", "step-by-step-analysis"],
+      "priority": "mandatory",
+      "fallback_enabled": true,
+      "config": {
+        "command": "echo",
+        "args": ["test sequential thinking server"],
+        "env": {},
+        "timeout": 30000
+      }
+    }
+  ],
+  "rules": {
+    "sequential_thinking": {
+      "server": "test-sequential-thinking-mcp",
+      "required": true,
+      "fallback_tool": "builtin_sequential_thinking"
+    },
+    "mcp_sequential_thinking": {
+      "server": "test-sequential-thinking-mcp", 
+      "required": true,
+      "fallback_tool": "builtin_sequential_thinking"
+    }
+  }
+}

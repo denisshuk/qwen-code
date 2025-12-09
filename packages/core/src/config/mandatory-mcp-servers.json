@@ -1,0 +1,27 @@
+{
+  "description": "Configuration for mandatory MCP servers that must be used for specific tools/functions",
+  "version": "1.0",
+  "servers": [
+    {
+      "name": "sequential-thinking-mcp",
+      "description": "MCP server that provides Sequential Thinking functionality",
+      "path": "./sequential-thinking-mcp-server",
+      "tools": ["sequential_thinking", "sequential-reasoning", "step-by-step-analysis"],
+      "priority": "mandatory",
+      "fallback_enabled": true,
+      "config": {
+        "command": "node",
+        "args": ["./sequential-thinking-mcp-server/index.js"],
+        "env": {},
+        "timeout": 30000
+      }
+    }
+  ],
+  "rules": {
+    "sequential_thinking": {
+      "server": "sequential-thinking-mcp",
+      "required": true,
+      "fallback_tool": "builtin_replacement_tool"
+    }
+  }
+}

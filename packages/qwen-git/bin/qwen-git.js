@@ -1,22 +1,30 @@
 #!/usr/bin/env node
 
 /**
+ * @license
+ * Copyright 2025 Google LLC
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/**
  * Standalone Qwen Git Binary
  * Provides Git functionality inspired by Aider
  */
 
 // Node.js built-in modules
-import fs from 'fs';
-import path from 'path';
 import { spawnSync } from 'child_process';
-import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
-import readline from 'readline';
 
 // Simple Git library
 import { simpleGit } from 'simple-git';
 
+// Define globals for Node.js environment
+global.process = process;
+global.console = console;
+
 // Define __dirname in ES module scope
+import { fileURLToPath } from 'url';
+import { dirname } from 'path';
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 

@@ -30,6 +30,7 @@ import {
   ToolOutputTruncatedEvent,
   InputFormat,
 } from '../index.js';
+import { MandatoryMcpToolHandler } from '../services/mandatoryMcpToolHandler.js';
 import type { Part, PartListUnion } from '@google/genai';
 import { getResponseTextFromParts } from '../utils/generateContentResponseUtilities.js';
 import type { ModifyContext } from '../tools/modifiable-tool.js';
@@ -339,6 +340,7 @@ export class CoreToolScheduler {
   private config: Config;
   private onEditorClose: () => void;
   private chatRecordingService?: ChatRecordingService;
+  private mandatoryToolHandler: MandatoryMcpToolHandler;
   private isFinalizingToolCalls = false;
   private isScheduling = false;
   private requestQueue: Array<{
@@ -357,6 +359,7 @@ export class CoreToolScheduler {
     this.getPreferredEditor = options.getPreferredEditor;
     this.onEditorClose = options.onEditorClose;
     this.chatRecordingService = options.chatRecordingService;
+    this.mandatoryToolHandler = new MandatoryMcpToolHandler(this.config);
   }
 
   private setStatusInternal(
@@ -1070,6 +1073,9 @@ export class CoreToolScheduler {
 
         const shellExecutionConfig = this.config.getShellExecutionConfig();
 
+        // Check if this tool call should be handled by the mandatory MCP tool handler
+        const mandatoryServer = this.mandatoryToolHandler.getMandatoryServerForTool(toolName);
+
         // TODO: Refactor to remove special casing for ShellToolInvocation.
         // Introduce a generic callbacks object for the execute method to handle
         // things like `onPid` and `onLiveOutput`. This will make the scheduler
@@ -1091,11 +1097,24 @@ export class CoreToolScheduler {
             setPidCallback,
           );
         } else {
-          promise = invocation.execute(
-            signal,
-            liveOutputCallback,
-            shellExecutionConfig,
-          );
+          // For tools that might have mandatory MCP servers, we should check and potentially redirect
+          if (mandatoryServer) {
+            // If this tool should go through a specific mandatory server, we need to ensure this is happening correctly
+            // In this case, we'll execute as normal but allow the handler to process the result
+            promise = this.mandatoryToolHandler.handleToolCall(
+              scheduledCall.request,
+              invocation,
+              () => invocation.execute(signal, liveOutputCallback, shellExecutionConfig),
+              signal,
+              liveOutputCallback,
+            );
+          } else {
+            promise = invocation.execute(
+              signal,
+              liveOutputCallback,
+              shellExecutionConfig,
+            );
+          }
         }
 
         try {

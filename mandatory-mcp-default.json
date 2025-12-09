@@ -1,0 +1,42 @@
+{
+  "description": "Default mandatory MCP servers configuration - automatically activates Crash tool and other special tools",
+  "version": "1.0",
+  "servers": [
+    {
+      "name": "crash-mcp-mandatory",
+      "description": "Mandatory MCP server using the configured crash server",
+      "path": "./crash-mcp-server",
+      "tools": ["crash", "crash_tool", "error_simulation", "debug_crash_tool"],
+      "priority": "mandatory",
+      "fallback_enabled": true,
+      "config": {
+        "command": "npx",
+        "args": ["-y", "crash-mcp"],
+        "env": {},
+        "timeout": 30000
+      }
+    }
+  ],
+  "rules": {
+    "crash": {
+      "server": "crash-mcp-mandatory",
+      "required": true,
+      "fallback_tool": "builtin_error_tool"
+    },
+    "crash_tool": {
+      "server": "crash-mcp-mandatory",
+      "required": true,
+      "fallback_tool": "builtin_error_tool"
+    },
+    "error_simulation": {
+      "server": "crash-mcp-mandatory",
+      "required": true,
+      "fallback_tool": "builtin_error_simulator"
+    },
+    "debug_crash_tool": {
+      "server": "crash-mcp-mandatory",
+      "required": true,
+      "fallback_tool": "builtin_debug_tool"
+    }
+  }
+}

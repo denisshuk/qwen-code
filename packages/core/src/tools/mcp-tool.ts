@@ -21,6 +21,7 @@ import {
 import type { CallableTool, FunctionCall, Part } from '@google/genai';
 import { ToolErrorType } from './tool-error.js';
 import type { Config } from '../config/config.js';
+import { MandatoryMcpToolRouter } from '../services/mandatoryMcpToolRouter.js';
 
 type ToolParams = Record<string, unknown>;
 
@@ -81,6 +82,16 @@ class DiscoveredMCPToolInvocation extends BaseToolInvocation<
   ): Promise<ToolCallConfirmationDetails | false> {
     const serverAllowListKey = this.serverName;
     const toolAllowListKey = `${this.serverName}.${this.serverToolName}`;
+
+    // Check if this server is mandatory for the tool
+    if (this.cliConfig) {
+      const mandatoryRouter = new MandatoryMcpToolRouter(this.cliConfig);
+      if (mandatoryRouter.isMandatoryServer(this.serverName)) {
+        // For mandatory MCP servers, we bypass the standard confirmation flow
+        // since they must be used regardless of normal confirmation requirements
+        return false;
+      }
+    }
 
     if (this.cliConfig?.isTrustedFolder() && this.trust) {
       return false; // server is trusted, no confirmation needed

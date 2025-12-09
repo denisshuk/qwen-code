@@ -164,7 +164,11 @@ export class McpClient {
     }
 
     const prompts = await this.discoverPrompts();
-    const tools = await this.discoverTools(cliConfig);
+    // Check if this server is mandatory and use enhanced discovery if so
+    const mandatoryRouter = new MandatoryMcpToolRouter(this.config);
+    const tools = mandatoryRouter.isMandatoryServer(this.serverName)
+      ? await this.discoverToolsEnhanced(cliConfig)
+      : await this.discoverTools(cliConfig);
 
     if (prompts.length === 0 && tools.length === 0) {
       throw new Error('No prompts or tools found on the server.');
@@ -210,6 +214,30 @@ export class McpClient {
 
   private async discoverTools(cliConfig: Config): Promise<DiscoveredMCPTool[]> {
     return discoverTools(
+      this.serverName,
+      this.serverConfig,
+      this.client,
+      cliConfig,
+    );
+  }
+
+  /**
+   * Enhanced discovery method that considers mandatory server configurations
+   */
+  private async discoverToolsEnhanced(cliConfig: Config): Promise<DiscoveredMCPTool[]> {
+    return discoverToolsEnhanced(
+      this.serverName,
+      this.serverConfig,
+      this.client,
+      cliConfig,
+    );
+  }
+
+  /**
+   * Enhanced discovery method that considers mandatory server configurations
+   */
+  private async discoverToolsEnhanced(cliConfig: Config): Promise<DiscoveredMCPTool[]> {
+    return discoverToolsEnhanced(
       this.serverName,
       this.serverConfig,
       this.client,
@@ -632,6 +660,176 @@ export async function discoverTools(
             cliConfig,
           ),
         );
+      } catch (error) {
+        console.error(
+          `Error discovering tool: '${
+            funcDecl.name
+          }' from MCP server '${mcpServerName}': ${(error as Error).message}`,
+        );
+      }
+    }
+    return discoveredTools;
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      !error.message?.includes('Method not found')
+    ) {
+      console.error(
+        `Error discovering tools from ${mcpServerName}: ${getErrorMessage(
+          error,
+        )}`,
+      );
+    }
+    return [];
+  }
+}
+
+/**
+ * Discovers tools from an MCP server, applying mandatory server rules if configured.
+ * This enhanced version checks if the server is configured as mandatory and ensures
+ * proper priority is given to tools from mandatory servers.
+ *
+ * @param mcpServerName The name of the MCP server to discover tools from.
+ * @param mcpServerConfig The configuration for the MCP server.
+ * @param mcpClient The MCP client instance.
+ * @param cliConfig The configuration for the CLI.
+ * @returns A promise that resolves to an array of discovered and enabled tools.
+ */
+export async function connectAndDiscover(
+  mcpServerName: string,
+  mcpServerConfig: MCPServerConfig,
+  toolRegistry: ToolRegistry,
+  promptRegistry: PromptRegistry,
+  debugMode: boolean,
+  workspaceContext: WorkspaceContext,
+  cliConfig: Config,
+  sendSdkMcpMessage?: SendSdkMcpMessage,
+): Promise<void> {
+  const client = new McpClient(
+    mcpServerName,
+    mcpServerConfig,
+    toolRegistry,
+    promptRegistry,
+    workspaceContext,
+    debugMode,
+    sendSdkMcpMessage,
+  );
+
+  await client.connect();
+  await client.discover(cliConfig);
+}
+
+/**
+ * Enhanced version of connectAndDiscover that considers mandatory server configurations
+ * and ensures proper tool prioritization based on mandatory rules.
+ *
+ * @param mcpServerName The name of the MCP server to discover tools from.
+ * @param mcpServerConfig The configuration for the MCP server.
+ * @param toolRegistry The tool registry to store discovered tools.
+ * @param promptRegistry The prompt registry to store discovered prompts.
+ * @param debugMode Whether to run in debug mode.
+ * @param workspaceContext The workspace context.
+ * @param cliConfig The configuration for the CLI.
+ * @param sendSdkMcpMessage Callback for sending messages to SDK MCP servers.
+ */
+export async function connectAndDiscoverEnhanced(
+  mcpServerName: string,
+  mcpServerConfig: MCPServerConfig,
+  toolRegistry: ToolRegistry,
+  promptRegistry: PromptRegistry,
+  debugMode: boolean,
+  workspaceContext: WorkspaceContext,
+  cliConfig: Config,
+  sendSdkMcpMessage?: SendSdkMcpMessage,
+): Promise<void> {
+  const client = new McpClient(
+    mcpServerName,
+    mcpServerConfig,
+    toolRegistry,
+    promptRegistry,
+    workspaceContext,
+    debugMode,
+    sendSdkMcpMessage,
+  );
+
+  await client.connect();
+
+  // Use enhanced discovery that respects mandatory server rules
+  const prompts = await client.discoverPrompts();
+  const tools = await discoverToolsEnhanced(mcpServerName, mcpServerConfig, client.client, cliConfig);
+
+  if (prompts.length === 0 && tools.length === 0) {
+    throw new Error('No prompts or tools found on the server.');
+  }
+
+  for (const tool of tools) {
+    toolRegistry.registerTool(tool);
+  }
+}
+
+/**
+ * Discovers tools from an MCP server, considering mandatory server configurations.
+ * This enhanced version applies rules for mandatory MCP servers and ensures
+ * the proper tools are prioritized according to configuration.
+ *
+ * @param mcpServerName The name of the MCP server to discover tools from.
+ * @param mcpServerConfig The configuration for the MCP server.
+ * @param mcpClient The MCP client instance.
+ * @param cliConfig The configuration for the CLI.
+ * @returns A promise that resolves to an array of discovered and enabled tools.
+ */
+export async function discoverToolsEnhanced(
+  mcpServerName: string,
+  mcpServerConfig: MCPServerConfig,
+  mcpClient: Client,
+  cliConfig: Config,
+): Promise<DiscoveredMCPTool[]> {
+  try {
+    const mcpCallableTool = mcpToTool(mcpClient, {
+      timeout: mcpServerConfig.timeout ?? MCP_DEFAULT_TIMEOUT_MSEC,
+    });
+    const tool = await mcpCallableTool.tool();
+
+    if (!Array.isArray(tool.functionDeclarations)) {
+      // This is a valid case for a prompt-only server
+      return [];
+    }
+
+    const discoveredTools: DiscoveredMCPTool[] = [];
+    const mandatoryRouter = new MandatoryMcpToolRouter(cliConfig);
+
+    for (const funcDecl of tool.functionDeclarations) {
+      try {
+        if (!isEnabled(funcDecl, mcpServerName, mcpServerConfig)) {
+          continue;
+        }
+
+        // Create the tool normally initially
+        const discoveredTool = new DiscoveredMCPTool(
+          mcpCallableTool,
+          mcpServerName,
+          funcDecl.name!,
+          funcDecl.description ?? '',
+          funcDecl.parametersJsonSchema ?? { type: 'object', properties: {} },
+          mcpServerConfig.trust,
+          undefined,
+          cliConfig,
+        );
+
+        // Check if this tool should be treated as mandatory
+        const isMandatoryServer = mandatoryRouter.isMandatoryServer(mcpServerName);
+        if (isMandatoryServer) {
+          // If this is a mandatory server, we may need to apply special handling
+          console.debug(`Discovered tool '${funcDecl.name}' from mandatory server: ${mcpServerName}`);
+        }
+
+        // Check if this tool should be forced to use this server
+        const mandatoryServer = mandatoryRouter.shouldUseMandatoryMcpForTool(funcDecl.name!);
+        if (mandatoryServer === mcpServerName) {
+          console.debug(`Tool '${funcDecl.name}' is configured to be mandatory on server: ${mcpServerName}`);
+        }
+
+        discoveredTools.push(discoveredTool);
       } catch (error) {
         console.error(
           `Error discovering tool: '${
