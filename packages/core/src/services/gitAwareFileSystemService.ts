@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { simpleGit, type SimpleGit } from 'simple-git';
 import type { FileSystemService } from './fileSystemService.js';
@@ -19,7 +20,7 @@ export class GitAwareFileSystemService implements FileSystemService {
 
   constructor(
     config: Config,
-    private baseFileService: FileSystemService
+    private baseFileService: FileSystemService,
   ) {
     const workingDir = config.getTargetDir();
     this.git = simpleGit(workingDir);
@@ -53,34 +54,59 @@ export class GitAwareFileSystemService implements FileSystemService {
   }
 
   /**
-   * Creates a backup commit before modifying a file
+   * Creates a backup commit of the current file content before modification
    */
-  private async createBackupBeforeModification(filePath: string, operation: string): Promise<boolean> {
+  private async createBackupBeforeModification(
+    filePath: string,
+    operation: string,
+  ): Promise<boolean> {
     if (!(await this.ensureGitAvailable())) {
       return false; // Git not available, skip backup
     }
 
     try {
-      // Add the specific file to staging
-      await this.git.add([filePath]);
+      // Check if the file exists in the filesystem
+      const fileExists = fs.existsSync(filePath);
 
-      // Check if there are changes to commit
-      const status = await this.git.status();
-      const hasChanges = status.files.some(f =>
-        f.path === path.basename(filePath) || f.path.includes(path.basename(filePath))
-      );
-
-      if (!hasChanges) {
-        return false; // No changes to commit
+      if (!fileExists) {
+        // If file doesn't exist, we don't need to create a backup
+        return false;
       }
 
-      // Create a backup commit with a clear message about the operation
-      const commitMessage = `qwen-code backup before ${operation}: ${path.basename(filePath)}`;
-      await this.git.commit(commitMessage);
-      return true;
+      // Add the file to staging area (this stages the current version)
+      await this.git.add([filePath]);
+
+      // Check git status to see what changes are staged
+      const status = await this.git.status();
+
+      // Check if our file has changes compared to the last commit
+      // The status.files contains information about all modified files
+      const fileName = path.basename(filePath);
+      const hasChanges = status.files.some((file) =>
+        file.path.includes(fileName),
+      );
+
+      // Only commit if there are actual changes to commit
+      if (hasChanges) {
+        const commitMessage = `qwen-code backup before ${operation}: ${fileName}`;
+        await this.git.commit(commitMessage);
+        return true;
+      } else {
+        // File is clean (identical to last commit or newly added but no changes from previous state)
+        // In this case, there's no meaningful backup to make since the current state is already captured
+        return false;
+      }
     } catch (error) {
-      console.debug(`Could not create backup commit for ${filePath}:`, error);
-      return false;
+      // If there are no changes to commit or if the operation fails,
+      // log for debugging but don't fail the operation
+      const errorStr = String(error);
+      if (errorStr.toLowerCase().includes('nothing to commit')) {
+        // This is expected behavior when file is clean
+        return false;
+      } else {
+        console.debug(`Could not create backup commit for ${filePath}:`, error);
+        return false;
+      }
     }
   }
 
@@ -95,7 +121,7 @@ export class GitAwareFileSystemService implements FileSystemService {
    * Writes a text file with Git backup
    */
   async writeTextFile(filePath: string, content: string): Promise<void> {
-    // Create a backup before the write operation
+    // Create a backup before the write operation by capturing the current state of the file
     await this.createBackupBeforeModification(filePath, 'write');
 
     // Perform the actual write operation
